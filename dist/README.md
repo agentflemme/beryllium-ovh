@@ -1,0 +1,1 @@
+This folder contains the built output assets for the worker "beryllium-ovh" generated at 2026-12-02T17:47:49.774Z.

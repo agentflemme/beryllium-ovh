@@ -7,8 +7,16 @@
  * message, never secrets) so misconfigurations are diagnosable from the UI.
  */
 import { json } from '@sveltejs/kit';
-import * as staticEnv from '$env/static/private';
 import { env as dynamicEnv } from '$env/dynamic/private';
+
+// Try importing cloudflare:workers env safely if available in runtime
+let cfWorkersEnv = {};
+try {
+  const cf = await import('cloudflare:workers');
+  cfWorkersEnv = cf.env || {};
+} catch {
+  // Not in a Cloudflare Worker environment or unbundled
+}
 
 /* Timeout for ordinary fetch calls (systems list, UptimeRobot). */
 const FETCH_TIMEOUT_MS = 5000;
@@ -26,14 +34,15 @@ const OFFLINE_STATUSES = new Set(['inactive', 'down', 'off', 'disabled', 'error'
 const UPTIMEROBOT_STATUS = { UP: 'online', STARTED: 'online', LOOKS_DOWN: 'offline', DOWN: 'offline', PAUSED: 'inactive' };
 
 /**
- * Read a private env var, preferring the runtime value over the build-time one
- * so the same build can be promoted across environments.
+ * Read a private env var across Cloudflare Pages (platform.env), SvelteKit runtime ($env/dynamic/private),
+ * or Cloudflare Workers (cloudflare:workers).
  * @param {string} key
+ * @param {App.Platform | undefined} [platform]
  * @returns {string | undefined}
  */
-function readEnv(key) {
-  const value = dynamicEnv[key] ?? staticEnv[key];
-  return typeof value === 'string' && value.length > 0 ? value : undefined;
+function readEnv(key, platform) {
+  const val = platform?.env?.[key] ?? dynamicEnv?.[key] ?? cfWorkersEnv?.[key];
+  return typeof val === 'string' && val.length > 0 ? val : undefined;
 }
 
 /** Strip protocol/host and trailing query from a URL for error reporting. */
@@ -192,29 +201,34 @@ function clearBeszelTokenCache() {
  * last for hubs accessed through a non-admin account.
  * A valid token is cached (~18 min) so the slow bcrypt auth cost is not paid
  * on every poll; a 401 on the systems fetch clears the cache and re-auths once.
+ * @param {App.Platform | undefined} [platform]
  * @returns {Promise<{ nodes: object[], error: string | null }>}
  */
-async function fetchBeszelNodes() {
-  const base = normalizeBaseUrl(readEnv('BESZEL_URL'));
-  const email = readEnv('BESZEL_EMAIL');
-  const password = readEnv('BESZEL_PASSWORD');
-  if (!base || !email || !password) {
-    return { nodes: [], error: 'Beszel not configured — set BESZEL_URL, BESZEL_EMAIL, BESZEL_PASSWORD' };
+async function fetchBeszelNodes(platform) {
+  const base = normalizeBaseUrl(readEnv('BESZEL_URL', platform));
+  const staticToken = readEnv('BESZEL_TOKEN', platform);
+  const email = readEnv('BESZEL_EMAIL', platform);
+  const password = readEnv('BESZEL_PASSWORD', platform);
+
+  if (!base || (!staticToken && (!email || !password))) {
+    return { nodes: [], error: 'Beszel not configured — set BESZEL_URL and either BESZEL_TOKEN or BESZEL_EMAIL/BESZEL_PASSWORD' };
   }
 
   const strategies = [
-    `${base}/api/collections/_superusers/auth-with-password`, // PocketBase ≥ 0.23
-    `${base}/api/admins/auth-with-password`, // PocketBase ≤ 0.22
+    /*`${base}/api/collections/_superusers/auth-with-password`, // PocketBase ≥ 0.23
+    `${base}/api/admins/auth-with-password`, // PocketBase ≤ 0.22*/
     `${base}/api/collections/users/auth-with-password` // regular Beszel user
   ];
   const systemsUrl = `${base}/api/collections/systems/records?perPage=100&sort=-updated`;
   /** @type {string[]} */
   const attempts = [];
 
-  /** Resolve a usable token: from cache, otherwise via password auth. */
+  /** Resolve a usable token: static token, cache, or password auth. */
   async function resolveToken() {
+    if (staticToken) return staticToken;
     let token = cachedBeszelToken();
     if (token) return token;
+    if (!email || !password) return null;
     for (const url of strategies) {
       const result = await tryPasswordAuth(url, email, password, BESZEL_AUTH_TIMEOUT_MS);
       if (result.token) {
@@ -228,7 +242,7 @@ async function fetchBeszelNodes() {
 
   let token = await resolveToken();
   if (!token) {
-    return { nodes: [], error: `Beszel auth failed — ${attempts.join(' | ')}` };
+    return { nodes: [], error: attempts.length > 0 ? `Beszel auth failed — ${attempts.join(' | ')}` : 'Beszel auth failed — no valid token' };
   }
 
   /** Fetch systems; on 401 (expired token) clear cache, re-auth once, retry. */
@@ -288,9 +302,18 @@ async function fetchBeszelNodes() {
  *  NOTE: UptimeRobot FREE plan does NOT provide logs, response_times, or
  *  custom_uptime_ratios (v2 API returns stat:fail for these). The v3 API
  *  always returns `lastDayUptimes: {bucketSize:0, histogram:[]}` (empty).
- *  So we only use basic fields: status, currentStateDuration, lastIncident. */
-async function fetchUptimeRobotMonitors() {
-  const apiKey = readEnv('UPTIMEROBOT_API_KEY');
+/** Fetch monitor list from UptimeRobot v3 (GET /monitors, Bearer auth).
+ *  Rate limit: FREE plan = 10 req/min.
+ *  Status strings: UP, STARTED, LOOKS_DOWN, DOWN, PAUSED.
+ *  Set UPTIMEROBOT_API_KEY to enable; absent key → silently skipped.
+ *
+ *  NOTE: UptimeRobot FREE plan does NOT provide logs, response_times, or
+ *  custom_uptime_ratios (v2 API returns stat:fail for these). The v3 API
+ *  always returns `lastDayUptimes: {bucketSize:0, histogram:[]}` (empty).
+ *  So we only use basic fields: status, currentStateDuration, lastIncident.
+ *  @param {App.Platform | undefined} [platform] */
+async function fetchUptimeRobotMonitors(platform) {
+  const apiKey = readEnv('UPTIMEROBOT_API_KEY', platform);
   if (!apiKey) return { monitors: [], error: null };
 
   try {
@@ -344,11 +367,14 @@ let statusCache = { payload: null, at: 0 };
 /** Single in-flight refresh shared by all concurrent callers. */
 let statusRefresh = null;
 
-/** Gather the sanitized payload from every source (Beszel + UptimeRobot). */
-async function buildStatusPayload() {
+/**
+ * Gather the sanitized payload from every source (Beszel + UptimeRobot).
+ * @param {App.Platform | undefined} [platform]
+ */
+async function buildStatusPayload(platform) {
   const [beszel, uptimerobot] = await Promise.allSettled([
-    fetchBeszelNodes(),
-    fetchUptimeRobotMonitors()
+    fetchBeszelNodes(platform),
+    fetchUptimeRobotMonitors(platform)
   ]);
 
   const beszelResult =
@@ -374,10 +400,13 @@ async function buildStatusPayload() {
   };
 }
 
-/** Start (or join) a refresh and update the cache when it settles. */
-function refreshStatus() {
+/**
+ * Start (or join) a refresh and update the cache when it settles.
+ * @param {App.Platform | undefined} [platform]
+ */
+function refreshStatus(platform) {
   if (!statusRefresh) {
-    statusRefresh = buildStatusPayload()
+    statusRefresh = buildStatusPayload(platform)
       .then((payload) => {
         const previous = statusCache.payload;
         const previousUsable =
@@ -421,7 +450,7 @@ const STATUS_HEADERS = {
   'Cache-Control': 'public, max-age=15, s-maxage=15, stale-while-revalidate=30'
 };
 
-export const GET = async () => {
+export const GET = async ({ platform }) => {
   const now = Date.now();
 
   // Fresh snapshot → answer instantly, without touching Beszel at all.
@@ -429,7 +458,7 @@ export const GET = async () => {
     return json(statusCache.payload, { headers: { ...STATUS_HEADERS, 'X-Cache': 'hit' } });
   }
 
-  const refresh = refreshStatus();
+  const refresh = refreshStatus(platform);
 
   // Stale snapshot → answer now and let Beszel catch up in the background;
   // the page's next poll picks up the refreshed payload.

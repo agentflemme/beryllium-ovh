@@ -10,7 +10,9 @@
         "aarch64-linux"
       ];
       forEachSystem =
-        f: nixpkgs.lib.genAttrs systems (system: f { pkgs = import nixpkgs { inherit system; }; });
+        f: nixpkgs.lib.genAttrs systems (system: f { 
+          pkgs = import nixpkgs { inherit system; config = { allowUnfree = true; }; }; 
+        });
     in
     {
       packages = forEachSystem (
@@ -34,7 +36,23 @@
       devShells = forEachSystem (
         { pkgs }:
         {
-          default = pkgs.mkShell { buildInputs = [ pkgs.nodejs ]; };
+          default = pkgs.mkShell {
+            buildInputs = [
+              pkgs.nodejs
+              # steam-run provides an FHS-compatible environment to run dynamically linked binaries
+              pkgs.steam-run
+              # Alternative: use nix-ld (requires system-level config) or autoPatchelfHook
+              # pkgs.autoPatchelfHook
+            ];
+            # Set up environment variables for steam-run
+            shellHook = ''
+              # Alias wrangler to run via steam-run for workerd compatibility
+              alias wrangler='steam-run wrangler'
+              alias npm='steam-run npm'
+              alias npx='steam-run npx'
+              echo "Dev shell ready. Use 'wrangler', 'npm', 'npx' - they run via steam-run for workerd compatibility."
+            '';
+          };
         }
       );
     };

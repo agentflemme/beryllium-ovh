@@ -136,6 +136,8 @@ export const en = {
     title: 'Services',
     subtitle:
       'What can be provided on this infrastructure. Availability is best-effort and bound by the terms of service. Price is automatically calculated based on income (number of users) and expenses (electricity, subscriptions...) and is accounting for your application.',
+    filterByCategory: 'Filter by category',
+    filterAll: 'All',
     exampleBadge: 'EXAMPLE — replace with your own service',
     exampleName: 'Example: managed game server',
     exampleTagline: 'A ready-to-copy template for your own services',

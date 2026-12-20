@@ -38,12 +38,12 @@ export const NODES = {
 };
 
 export const SUBSCRIPTIONS = {
-  pangolin: 4
+  pangolin: 5.39
 };
 
 export const MISC = {
   domains: 6,
-  vpn: 5,
+  vpn: 2.7,
   purelymail: 10
 };
 
@@ -69,62 +69,3 @@ export function monthlyMiscEuros(costs = MISC) {
 export function pricePerUser(opt = 0, e = monthlyNodeElectricityEuros(), s = monthlySubscriptionEuros(), m = monthlyMiscEuros(), u = USERCOUNT) {
   return Math.ceil((e + s + m) / (u + opt));
 };
-
-/**
- * Services listed on /services — EXAMPLE TEMPLATE:
- * duplicate an entry, edit the fields, delete this comment.
- * (Service content is written once, in your language of choice;
- * only the page chrome is translated.)
- */
-export const SERVICES = [
-  {
-    id: 'gameserver',
-    name: 'Managed game servers',
-    tagline: 'A ready to use game server.',
-    description:
-      'A server up and ready to go, preconfigured for maximum ease of use. Put your files in the server, connect to the console and click start !',
-    features: [
-      'Wide games list : Minecraft, Terraria, Palworld...',
-      'On-demand resource expansion and port requests',
-      'Access panel with live metrics',
-      'Best-effort support by email or Discord'
-    ],
-    priceCents: `${pricePerUser(1)}€ per month`,
-    priceCentsNote: '',
-    badge: 'Available on Pelican'
-  },
-  {
-    id: 'computeserver',
-    name: 'Managed compute servers',
-    tagline: 'A ready to use compute server.',
-    description:
-      'A server up and ready to go, preconfigured for maximum ease of use. Put your files in the server, connect to the console and click start !',
-    features: [
-      'Wide languages list : Python, Rust, C++, Javascript...',
-      'On-demand resource expansion and port requests',
-      'Access panel with live metrics',
-      'Best-effort support by email or Discord',
-      'Packages list editing (ex. dependancies like sqlite)'
-    ],
-    priceCents: `${pricePerUser(1)}€ per month`,
-    priceCentsNote: '',
-    badge: 'Available on Pelican'
-  },
-  {
-    id: 'webserver',
-    name: 'Managed compute servers',
-    tagline: 'A ready to use compute server.',
-    description:
-      'A server up and ready to go, preconfigured for maximum ease of use. Put your files in the server, connect to the console and click start !',
-    features: [
-      'Wide languages list : Python, Rust, C++, Javascript...',
-      'On-demand resource expansion and port requests',
-      'Access panel with live metrics',
-      'Best-effort support by email or Discord',
-      'Packages list editing (ex. dependancies like sqlite)'
-    ],
-    priceCents: `${pricePerUser(1)}€ per month`,
-    priceCentsNote: '',
-    badge: 'Available on Pelican'
-  }
-];

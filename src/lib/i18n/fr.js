@@ -137,6 +137,8 @@ export const fr = {
     title: 'Services',
     subtitle:
       'Ce qui peut être proposé sur cette infrastructure. La disponibilité est best effort et soumise aux conditions de service. Le prix est automatiquement calculé en fonction des revenus (nombre de membres) et des dépenses (électricité, abonnements...) et prend en compte votre candidature.',
+    filterByCategory: 'Filtrer par catégorie',
+    filterAll: 'Tout',
     exampleBadge: 'EXEMPLE — remplacez par votre propre service',
     exampleName: 'Exemple : serveur de jeu administré',
     exampleTagline: 'Un modèle prêt à copier pour vos propres services',
